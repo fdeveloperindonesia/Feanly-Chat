@@ -1,0 +1,113 @@
+<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Feanly Chat</title>
+<style>
+:root{--bg:#eef4f2;--card:#fff;--ink:#14221e;--me:#c9f3d9;--g:#0b8f6a}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1513;--card:#17231f;--ink:#e8f1ee;--me:#14503d;color-scheme:dark}}
+*{box-sizing:border-box;margin:0}body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--ink);height:100dvh;display:flex;justify-content:center}
+#app{width:100%;max-width:480px;background:var(--card);display:flex;flex-direction:column;height:100%}
+header{background:var(--g);color:#fff;padding:12px;display:flex;gap:10px;align-items:center}header div{flex:1;min-width:0}small{opacity:.7;display:block;font-size:12px}
+input,button{font:inherit;padding:11px;border-radius:22px;border:1px solid #8886;background:var(--card);color:var(--ink);min-width:0}
+button{background:var(--g);color:#fff;border:0;cursor:pointer}
+.mid{margin:auto;text-align:center;display:flex;flex-direction:column;gap:14px;width:80%;align-items:stretch}.mid svg{margin:auto}
+progress{width:100%;accent-color:var(--g)}
+#list,#msgs{flex:1;overflow:auto;padding:8px}.row{padding:13px;border-bottom:1px solid #8883;cursor:pointer}
+.m{max-width:80%;width:fit-content;padding:8px 12px;border-radius:14px;margin:4px 0;background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}.me{margin-left:auto;background:var(--me)}
+footer{display:flex;gap:6px;padding:8px}footer input{flex:1}
+</style>
+<div id="app"></div>
+<script>
+// Tempel URL Firebase Realtime Database di sini agar bisa chat beda HP. Kosong = mode coba.
+const DB = "";
+const logo = s => `<svg width="${s}" height="${s}" viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#10b981"/><path fill="#fff" d="M17 12l9-1 5 13-6 4c3 7 8 12 15 15l4-6 13 5-1 9c-1 4-5 5-9 4C29 51 14 36 13 21c0-5 1-8 4-9z"/><text x="42" y="29" font-size="23" font-weight="800" fill="#fff" font-family="Arial">F</text></svg>`;
+const app = document.getElementById('app'), KEY = 'fl_me' + location.hash;
+let me = JSON.parse(localStorage.getItem(KEY) || 'null'), timer;
+
+async function get(p) {
+  if (!DB) return JSON.parse(localStorage.getItem('fl/' + p) || 'null');
+  const r = await fetch(`${DB}/${p}.json`); if (!r.ok) throw 0; return r.json();
+}
+async function put(p, v) {
+  if (!DB) return localStorage.setItem('fl/' + p, JSON.stringify(v));
+  const r = await fetch(`${DB}/${p}.json`, {method:'PUT', body:JSON.stringify(v)}); if (!r.ok) throw 0;
+}
+// demo menyimpan satu daftar per kunci, Firebase menyimpan per anak
+async function all(p) {
+  if (DB) return await get(p) || {};
+  const o = {}; for (const k in localStorage) if (k.startsWith('fl/' + p + '/')) o[k.slice(p.length + 4)] = JSON.parse(localStorage[k]); return o;
+}
+const $ = id => document.getElementById(id);
+function row(box, title, sub, cls) {
+  const d = document.createElement('div'), s = document.createElement('small');
+  d.className = cls; d.textContent = title; s.textContent = sub; d.append(s); box.append(d); return d;
+}
+function every(fn) {
+  clearTimeout(timer); const t = async () => { const id = timer; try { await fn(); } catch { } if (id === timer) timer = setTimeout(t, 2000); };
+  timer = setTimeout(t, 0);
+}
+const safe = fn => async () => { try { await fn(); } catch { alert('Gagal terhubung. Cek internet atau URL database.'); } };
+
+function register() {
+  app.innerHTML = `<div class="mid">${logo(96)}<h1>Feanly Chat</h1><input id="name" maxlength="20" placeholder="Username Feanly Chat"><button id="gen">Generate ID</button><progress id="bar" max="100" value="0" hidden></progress><p id="info"></p></div>`;
+  $('gen').onclick = () => {
+    const name = $('name').value.trim(); if (!name) return $('info').textContent = 'Isi username dulu';
+    $('gen').disabled = true; $('bar').hidden = false; const start = Date.now();
+    const iv = setInterval(() => {
+      const p = Math.min(100, (Date.now() - start) / 100); $('bar').value = p; $('info').textContent = `Membuat ID... ${Math.ceil((100 - p) / 10)} detik`;
+      if (p === 100) { clearInterval(iv); safe(async () => {
+        let id; do id = 'Flchat' + (100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000); while (await get('users/' + id));
+        await put('users/' + id, {name}); me = {id, name}; localStorage.setItem(KEY, JSON.stringify(me)); home();
+      })(); }
+    }, 100);
+  };
+}
+
+function head(title, sub, extra) {
+  app.innerHTML = `<header>${logo(38)}<div><b id="t"></b><small id="s"></small></div>${extra}</header>`;
+  $('t').textContent = title; $('s').textContent = sub;
+}
+function home() {
+  head(me.name, 'ID kamu: ' + me.id, '<button id="copy">Salin ID</button>');
+  app.insertAdjacentHTML('beforeend', '<div id="list"></div><footer><input id="fid" placeholder="ID teman / grup"><button id="add">Tambah</button><button id="grp">+ Grup</button></footer>');
+  $('copy').onclick = () => navigator.clipboard?.writeText(me.id);
+  $('add').onclick = safe(async () => {
+    let id = $('fid').value.trim(); if (!/^Flchat(G)?\d{6}$/.test(id) || id === me.id) return alert('ID tidak valid');
+    const group = id.startsWith('FlchatG'), target = await get((group ? 'groups/' : 'users/') + id);
+    if (!target) return alert('ID tidak ditemukan');
+    await put(`list/${me.id}/${id}`, {name: target.name});
+    if (!group) await put(`list/${id}/${me.id}`, {name: me.name});
+    $('fid').value = '';
+  });
+  $('grp').onclick = safe(async () => {
+    const name = prompt('Nama grup:')?.trim(); if (!name) return;
+    const ids = (prompt('ID anggota, pisahkan dengan koma:') || '').split(',').map(x => x.trim()).filter(x => /^Flchat\d{6}$/.test(x));
+    const gid = 'FlchatG' + (100000 + Math.floor(Math.random() * 900000));
+    await put('groups/' + gid, {name});
+    for (const u of [me.id, ...ids]) if (await get('users/' + u)) await put(`list/${u}/${gid}`, {name});
+    alert('Grup dibuat. ID grup: ' + gid);
+  });
+  let old;
+  every(async () => {
+    const l = await all('list/' + me.id), now = JSON.stringify(l), box = $('list'); if (now === old || !box) return; old = now; box.textContent = '';
+    for (const id in l) row(box, l[id].name, id, 'row').onclick = () => chat(id, l[id].name);
+    if (!box.children.length) row(box, 'Belum ada teman', 'Masukkan ID teman di bawah', 'row');
+  });
+}
+function chat(id, name) {
+  const room = id.startsWith('FlchatG') ? id : [me.id, id].sort().join('_');
+  head(name, id, '<button id="back">Kembali</button>');
+  app.insertAdjacentHTML('beforeend', '<div id="msgs"></div><footer><input id="text" maxlength="1000" placeholder="Ketik pesan"><button id="send">Kirim</button></footer>');
+  let old;
+  const load = async () => {
+    const m = await all('msgs/' + room), keys = Object.keys(m).sort(), box = $('msgs'); if (!box || keys.join() === old) return; old = keys.join(); box.textContent = '';
+    for (const k of keys) { const x = m[k], mine = x.from === me.id;
+      row(box, x.text, (mine ? '' : x.name + ' · ') + new Date(x.time).toLocaleTimeString('id', {hour:'2-digit', minute:'2-digit'}), 'm' + (mine ? ' me' : '')); }
+    box.scrollTop = box.scrollHeight;
+  };
+  const send = safe(async () => {
+    const text = $('text').value.trim(); if (!text) return; const time = Date.now();
+    await put(`msgs/${room}/${time}_${me.id}`, {from: me.id, name: me.name, text, time}); $('text').value = ''; await load();
+  });
+  $('send').onclick = send; $('text').onkeydown = e => { if (e.key === 'Enter') send(); };
+  $('back').onclick = home; every(load);
+}
+me ? home() : register();
+</script></html>
